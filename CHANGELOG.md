@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/jbussdieker/bussdcc-hardware/compare/v0.32.0...v0.33.0) (2026-12-04)
+
+
+### Features
+
+* **driver:** enhance error reporting ([6b49551](https://github.com/jbussdieker/bussdcc-hardware/commit/6b49551a67358283c15ddfb5b0f46d48f3d18be0))
+
 ## [0.32.0](https://github.com/jbussdieker/bussdcc-hardware/compare/v0.31.0...v0.32.0) (2026-11-24)
 
 
