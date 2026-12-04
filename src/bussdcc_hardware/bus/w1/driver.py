@@ -13,11 +13,11 @@ class W1Bus(Device[W1BusConfig]):
         super().__init__(id=id, config=config)
         self.base_path = Path(config.base_path)
 
-    def connect(self) -> None:
+    def _connect(self) -> None:
         if not self.base_path.exists():
             raise RuntimeError("1-Wire bus not available")
 
-    def disconnect(self) -> None:
+    def _disconnect(self) -> None:
         pass
 
     def discover_devices(self) -> Iterable[str]:

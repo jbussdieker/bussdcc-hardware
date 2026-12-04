@@ -3,7 +3,6 @@ from typing import Literal, Any
 import threading
 
 from bussdcc import Device
-from bussdcc.message import DeviceFailed
 from nau7802 import NAU7802 as _NAU7802
 from typed_registers import SMBusRegisterBus
 
@@ -47,7 +46,7 @@ class NAU7802(Device[NAU7802Config]):
     def __init__(self, *, id: str, config: NAU7802Config):
         super().__init__(id=id, config=config)
 
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._current_channel: Channel | None = None
 
         # runtime tare offsets
@@ -60,8 +59,8 @@ class NAU7802(Device[NAU7802Config]):
     # lifecycle
     # ---------------------------------------------------------
 
-    def connect(self) -> None:
-        if not self.ctx:
+    def _connect(self) -> None:
+        if self.ctx is None:
             raise RuntimeError("Device not attached")
 
         runtime = self.ctx.runtime
@@ -74,98 +73,107 @@ class NAU7802(Device[NAU7802Config]):
         if protocol is None:
             raise RuntimeError("I2C bus not ready")
 
-        self.bus = bus
-        self.device = _NAU7802(protocol, self.config.addr)
-
         with self._lock:
-            self.device.initialize()
-            self.device.set_gain(self.GAIN_MAP[self.config.gain])
-            self.device.set_crs(self.CRS_MAP[self.config.sample_rate])
+            self._current_channel = None
+            self.device = None
+            self.bus = None
 
-    def disconnect(self) -> None:
-        self.device = None
-        self.bus = None
+            device = _NAU7802(protocol, self.config.addr)
+
+            device.initialize()
+            device.set_gain(self.GAIN_MAP[self.config.gain])
+            device.set_crs(self.CRS_MAP[self.config.sample_rate])
+
+            self.device = device
+            self.bus = bus
+
+    def _disconnect(self) -> None:
+        with self._lock:
+            self.device = None
+            self.bus = None
+            self._current_channel = None
 
     # ---------------------------------------------------------
     # hardware helpers
     # ---------------------------------------------------------
 
-    def _wait_ready(self) -> bool:
-        if not self.ctx or not self.device:
-            return False
+    def _wait_ready(self) -> None:
+        if self.ctx is None:
+            raise RuntimeError("Device not attached")
+
+        if self.device is None:
+            raise RuntimeError("ADC not connected")
 
         timeout = self.ctx.clock.monotonic() + 0.2
 
         while not self.device.cycle_ready:
+            if self.ctx.clock.monotonic() >= timeout:
+                raise TimeoutError("ADC conversion timeout")
+
             self.ctx.clock.sleep(0.001)
-            if self.ctx.clock.monotonic() > timeout:
-                return False
 
-        return True
-
-    def _switch_channel(self, channel: Channel) -> bool:
-        if not self.device:
-            return False
+    def _switch_channel(self, channel: Channel) -> None:
+        if self.device is None:
+            raise RuntimeError("ADC not connected")
 
         if self._current_channel == channel:
-            return True
+            return
 
+        self._current_channel = None
         self.device.set_channel(channel)
 
         # discard unstable readings after channel switch
         for _ in range(self.config.discard_samples):
-            if not self._wait_ready():
-                return False
+            self._wait_ready()
             _ = self.device.adco.value
 
         self._current_channel = channel
-        return True
 
     # ---------------------------------------------------------
     # raw reading
     # ---------------------------------------------------------
 
     def read_raw(self, channel: Channel) -> int | None:
-        if not self.device:
+        if not self.attached:
             return None
-
-        if not self._switch_channel(channel):
-            self.set_offline()
-            return None
-
-        samples = max(1, self.config.samples)
-
-        total = 0
 
         with self._lock:
-            for _ in range(samples):
-                if not self._wait_ready():
-                    self.set_offline()
+            if self.device is None:
+                if not self._reconnect():
                     return None
 
-                try:
-                    value = self.device.adco.value
-                except Exception as e:
-                    self.set_offline(e)
-                    return None
+            device = self.device
+            if device is None:
+                return None
 
-                total += value
+            samples = max(1, self.config.samples)
+            total = 0
 
-        raw = int(total / samples)
+            try:
+                self._switch_channel(channel)
 
-        # detect ADC saturation
-        if raw >= self.ADC_MAX or raw <= self.ADC_MIN:
-            if self.ctx:
-                self.ctx.emit(
-                    DeviceFailed(
-                        device=self.id,
-                        kind=self.kind,
-                        error="ADC saturation",
-                    )
-                )
+                for _ in range(samples):
+                    self._wait_ready()
+                    total += device.adco.value
 
-        self.set_online()
-        return raw
+            except Exception as e:
+                self._current_channel = None
+                self.report_failure("read_raw", e)
+                self.set_offline()
+                return None
+
+            raw = int(total / samples)
+
+            # detect ADC saturation
+            if raw >= self.ADC_MAX or raw <= self.ADC_MIN:
+                self.report_failure("read_raw", "ADC saturation")
+                self.set_online()
+                return raw
+
+            self.report_success()
+            self.set_online()
+
+            return raw
 
     # ---------------------------------------------------------
     # calibrated reading

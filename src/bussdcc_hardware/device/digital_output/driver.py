@@ -37,7 +37,7 @@ class DigitalOutput(Device[DigitalOutputConfig]):
         level = self.gpio.input(self.config.pin)
         return self._logical(level)
 
-    def connect(self) -> None:
+    def _connect(self) -> None:
         if not self.ctx:
             raise RuntimeError("Device not attached")
 
@@ -56,7 +56,7 @@ class DigitalOutput(Device[DigitalOutputConfig]):
         )
         self._configured = True
 
-    def disconnect(self) -> None:
+    def _disconnect(self) -> None:
         try:
             if not self.gpio or not self._configured:
                 return

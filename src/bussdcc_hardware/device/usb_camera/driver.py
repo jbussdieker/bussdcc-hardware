@@ -15,8 +15,8 @@ class USBCamera(Device[USBCameraConfig]):
 
     def __init__(self, *, id: str, config: USBCameraConfig):
         super().__init__(id=id, config=config)
-        self._lock = threading.Lock()
-        self._consecutive_failures = 0
+        self._lock = threading.RLock()
+        self._failures_since_recovery = 0
         self.cap: cv2.VideoCapture | None = None
 
     def _str_to_fourcc(self, val: str) -> int:
@@ -104,19 +104,11 @@ class USBCamera(Device[USBCameraConfig]):
                 self.cap.set(cv2.CAP_PROP_GAIN, self.config.gain)
 
     def _maybe_recover(self) -> None:
-        if self._consecutive_failures >= self.MAX_CONSECUTIVE_FAILURES:
-            self._consecutive_failures = 0
-            self._reset_camera()
+        if self._failures_since_recovery < self.MAX_CONSECUTIVE_FAILURES:
+            return
 
-    def _reset_camera(self) -> None:
-        if self.cap:
-            try:
-                self.cap.release()
-            except Exception:
-                pass
-        self.cap = None
-
-        self.connect()
+        self._failures_since_recovery = 0
+        self._reconnect()
 
     def get_backend_name(self) -> str | None:
         if not self.cap or not self.cap.isOpened():
@@ -125,59 +117,91 @@ class USBCamera(Device[USBCameraConfig]):
 
     def update_config(self, new_config: USBCameraConfig) -> None:
         with self._lock:
-            reconnect = False
-            if self.config.format != new_config.format:
-                reconnect = True
+            reconnect = (
+                self.config.format != new_config.format
+                or self.config.device_index != new_config.device_index
+            )
 
             self._config = new_config
-            if self.cap and self.cap.isOpened():
-                if reconnect:
-                    self.cap.release()
-                    self.connect()
-                else:
+
+            if not self.attached:
+                return
+
+            if reconnect:
+                self._reconnect()
+                return
+
+            try:
+                if self.cap is not None and self.cap.isOpened():
                     self._apply_config()
+            except Exception as e:
+                self.report_failure("update_config", e)
+                self.set_offline()
 
-    def connect(self) -> None:
-        self.cap = cv2.VideoCapture(self.config.device_index)
-        if not self.cap.isOpened():
-            raise RuntimeError("Camera not available")
+    def _connect(self) -> None:
+        with self._lock:
+            self.cap = cv2.VideoCapture(self.config.device_index)
 
-        self._apply_config()
+            try:
+                if not self.cap.isOpened():
+                    raise RuntimeError("Camera not available")
 
-    def disconnect(self) -> None:
-        if self.cap and self.cap.isOpened():
-            self.cap.release()
-        self.cap = None
+                self._apply_config()
+
+            except Exception:
+                self._disconnect()
+                raise
+
+    def _disconnect(self) -> None:
+        with self._lock:
+            if self.cap is not None:
+                cap = self.cap
+                self.cap = None
+                cap.release()
+
+    def _read_failed(
+        self,
+        error: Exception | str,
+    ) -> tuple[bool, Any | None, dict[str, Any] | None]:
+        self.report_failure("read", error)
+        self.set_offline()
+
+        self._failures_since_recovery += 1
+        self._maybe_recover()
+
+        return False, None, None
 
     def read(self) -> tuple[bool, Any | None, dict[str, Any] | None]:
+        if not self.attached:
+            return False, None, None
+
         with self._lock:
-            if self.cap is None or not self.cap.isOpened():
-                self._consecutive_failures += 1
-                self._maybe_recover()
-                return False, None, None
+            try:
+                if self.cap is None or not self.cap.isOpened():
+                    raise RuntimeError("Camera not available")
 
-            # flush stale frames to reduce latency
-            for _ in range(self.config.flush_frames):
-                self.cap.grab()
+                # Flush stale frames to reduce latency
+                for _ in range(self.config.flush_frames):
+                    if not self.cap.grab():
+                        raise RuntimeError("Failed to flush frame")
 
-            # grab new frame
-            if not self.cap.grab():
-                self._consecutive_failures += 1
-                self._maybe_recover()
-                return False, None, None
+                # Grab new frame
+                if not self.cap.grab():
+                    raise RuntimeError("Failed to grab frame")
 
-            # timestamp immediately after grabbing
-            t = self.ctx.clock.now_utc() if self.ctx else None
+                # Timestamp immediately after grabbing
+                t = self.ctx.clock.now_utc() if self.ctx else None
 
-            # retrieve the frame
-            ok, frame = self.cap.retrieve()
-            if not ok:
-                self._consecutive_failures += 1
-                self._maybe_recover()
-                return False, None, None
+                # Retrieve the frame
+                ok, frame = self.cap.retrieve()
+                if not ok or frame is None:
+                    raise RuntimeError("Failed to retrieve frame")
 
-            # success, reset failure count
-            self._consecutive_failures = 0
+            except Exception as e:
+                return self._read_failed(e)
+
+            self._failures_since_recovery = 0
+            self.report_success()
             self.set_online()
 
             metadata = {

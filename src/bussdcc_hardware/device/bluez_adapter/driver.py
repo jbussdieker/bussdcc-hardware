@@ -29,7 +29,7 @@ class BlueZAdapter(Device[BlueZAdapterConfig], BlueZAdapterInterface):
         self._bus: dbus.SystemBus | None = None
         self._adapter_path: str | None = None
 
-    def connect(self) -> None:
+    def _connect(self) -> None:
         self._bus = dbus.SystemBus()
         path = f"/org/bluez/{self.config.adapter}"
 
@@ -44,7 +44,7 @@ class BlueZAdapter(Device[BlueZAdapterConfig], BlueZAdapterInterface):
         self._adapter_path = path
         self._clear_caches()
 
-    def disconnect(self) -> None:
+    def _disconnect(self) -> None:
         self._clear_caches()
         self._adapter_path = None
         self._bus = None

@@ -30,11 +30,11 @@ class GPIOBus(Device[GPIOBusConfig], GPIOInterface):
         "down": GPIO.PUD_DOWN,
     }
 
-    def connect(self) -> None:
+    def _connect(self) -> None:
         GPIO.setmode(self.MODE_MAP[self.config.mode])
         GPIO.setwarnings(self.config.warnings)
 
-    def disconnect(self) -> None:
+    def _disconnect(self) -> None:
         GPIO.cleanup()
 
     def protocol(self) -> GPIOInterface:

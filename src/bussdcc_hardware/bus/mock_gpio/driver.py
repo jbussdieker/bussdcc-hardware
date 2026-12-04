@@ -13,10 +13,10 @@ class MockGPIOBus(Device[MockGPIOBusConfig], GPIOInterface):
         self._configured: dict[int, dict[str, object]] = {}
         self._levels: dict[int, Level] = {}
 
-    def connect(self) -> None:
+    def _connect(self) -> None:
         self.set_online()
 
-    def disconnect(self) -> None:
+    def _disconnect(self) -> None:
         self._configured.clear()
         self._levels.clear()
 

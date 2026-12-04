@@ -12,14 +12,14 @@ class MockTemperature(Device[MockTemperatureConfig]):
         super().__init__(id=id, config=config)
         self._started_at: float | None = None
 
-    def connect(self) -> None:
+    def _connect(self) -> None:
         if not self.ctx:
             raise RuntimeError("Device not attached")
 
         self._started_at = self.ctx.clock.monotonic()
         self.set_online()
 
-    def disconnect(self) -> None:
+    def _disconnect(self) -> None:
         self._started_at = None
 
     def read(self) -> float | None:

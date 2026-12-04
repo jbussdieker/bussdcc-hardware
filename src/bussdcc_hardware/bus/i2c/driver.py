@@ -16,10 +16,10 @@ class I2CBus(Device[I2CBusConfig]):
         super().__init__(id=id, config=config)
         self._bus: smbus2.SMBus | None = None
 
-    def connect(self) -> None:
+    def _connect(self) -> None:
         self._bus = smbus2.SMBus(self.config.bus)
 
-    def disconnect(self) -> None:
+    def _disconnect(self) -> None:
         if self._bus:
             self._bus.close()
             self._bus = None

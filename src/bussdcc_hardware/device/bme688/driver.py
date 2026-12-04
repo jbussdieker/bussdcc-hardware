@@ -2,7 +2,6 @@ from typing import Literal, Any
 import threading
 
 from bussdcc import Device
-from bussdcc.message import DeviceFailed
 from bme688 import Reading, BME688 as _BME688
 from typed_registers import SMBusRegisterBus
 
@@ -19,7 +18,7 @@ class BME688(Device[BME688Config]):
         self.device: _BME688 | None = None
         self.bus: I2CBus | None = None
 
-    def connect(self) -> None:
+    def _connect(self) -> None:
         if not self.ctx:
             raise RuntimeError("Device not attached")
 
@@ -38,7 +37,7 @@ class BME688(Device[BME688Config]):
 
         self.device.initialize()
 
-    def disconnect(self) -> None:
+    def _disconnect(self) -> None:
         self.device = None
         self.bus = None
 
