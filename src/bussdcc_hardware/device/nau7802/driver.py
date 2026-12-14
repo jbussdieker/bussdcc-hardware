@@ -21,6 +21,8 @@ class WeightMeasurement:
 class NAU7802(Device[NAU7802Config]):
     kind = "adc"
 
+    MAX_CONSECUTIVE_FAILURES = 3
+
     ADC_MAX = 8388607
     ADC_MIN = -8388608
 
@@ -49,11 +51,20 @@ class NAU7802(Device[NAU7802Config]):
         self._lock = threading.RLock()
         self._current_channel: Channel | None = None
 
+        self._failures_since_recovery = 0
+
         # runtime tare offsets
         self._tare: dict[Channel, int] = {1: 0, 2: 0}
 
         self.device: _NAU7802 | None = None
         self.bus: I2CBus | None = None
+
+    def _maybe_recover(self) -> None:
+        if self._failures_since_recovery < self.MAX_CONSECUTIVE_FAILURES:
+            return
+
+        self._failures_since_recovery = 0
+        self._reconnect()
 
     # ---------------------------------------------------------
     # lifecycle
@@ -160,6 +171,9 @@ class NAU7802(Device[NAU7802Config]):
                 self._current_channel = None
                 self.report_failure("read_raw", e)
                 self.set_offline()
+
+                self._failures_since_recovery += 1
+                self._maybe_recover()
                 return None
 
             raw = int(total / samples)
@@ -170,6 +184,7 @@ class NAU7802(Device[NAU7802Config]):
                 self.set_online()
                 return raw
 
+            self._failures_since_recovery = 0
             self.report_success()
             self.set_online()
 
