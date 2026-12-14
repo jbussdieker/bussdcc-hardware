@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/jbussdieker/bussdcc-hardware/compare/v0.33.0...v0.34.0) (2026-12-14)
+
+
+### Features
+
+* **driver:** implement automatic recovery on consecutive failures ([d62dbbe](https://github.com/jbussdieker/bussdcc-hardware/commit/d62dbbefb9d5d9e6273ae6961cebc77f55941863))
+
 ## [0.33.0](https://github.com/jbussdieker/bussdcc-hardware/compare/v0.32.0...v0.33.0) (2026-12-04)
 
 
