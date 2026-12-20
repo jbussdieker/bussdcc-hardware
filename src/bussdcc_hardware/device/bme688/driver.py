@@ -1,4 +1,3 @@
-from typing import Literal, Any
 import threading
 
 from bussdcc import Device
@@ -12,14 +11,26 @@ from .config import BME688Config
 class BME688(Device[BME688Config]):
     kind = "environmental"
 
+    MAX_CONSECUTIVE_FAILURES = 3
+
     def __init__(self, *, id: str, config: BME688Config):
         super().__init__(id=id, config=config)
+
+        self._lock = threading.RLock()
+        self._failures_since_recovery = 0
 
         self.device: _BME688 | None = None
         self.bus: I2CBus | None = None
 
+    def _maybe_recover(self) -> None:
+        if self._failures_since_recovery < self.MAX_CONSECUTIVE_FAILURES:
+            return
+
+        self._failures_since_recovery = 0
+        self._reconnect()
+
     def _connect(self) -> None:
-        if not self.ctx:
+        if self.ctx is None:
             raise RuntimeError("Device not attached")
 
         runtime = self.ctx.runtime
@@ -32,15 +43,46 @@ class BME688(Device[BME688Config]):
         if protocol is None:
             raise RuntimeError("I2C bus not ready")
 
-        self.bus = bus
-        self.device = _BME688(protocol, self.config.addr)
+        with self._lock:
+            self.device = None
+            self.bus = None
 
-        self.device.initialize()
+            device = _BME688(protocol, self.config.addr)
+            device.initialize()
+
+            self.device = device
+            self.bus = bus
 
     def _disconnect(self) -> None:
-        self.device = None
-        self.bus = None
+        with self._lock:
+            self.device = None
+            self.bus = None
 
     def read(self) -> Reading | None:
-        reading = None
-        return reading
+        if not self.attached:
+            return None
+
+        with self._lock:
+            if self.device is None:
+                if not self._reconnect():
+                    return None
+
+            device = self.device
+            if device is None:
+                return None
+
+            try:
+                reading = device.read()
+            except Exception as e:
+                self.report_failure("read", e)
+                self.set_offline()
+
+                self._failures_since_recovery += 1
+                self._maybe_recover()
+                return None
+
+            self._failures_since_recovery = 0
+            self.report_success()
+            self.set_online()
+
+            return reading

@@ -13,7 +13,7 @@ class BME280Config:
     )
 
     addr: int = field(
-        default=0x77,
+        default=0x76,
         metadata={
             "label": "I²C Address",
             "group": "Connection",
