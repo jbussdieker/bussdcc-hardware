@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.35.0](https://github.com/jbussdieker/bussdcc-hardware/compare/v0.34.0...v0.35.0) (2026-12-20)
+
+
+### Features
+
+* **device:** add support for BME280 sensor ([11813fa](https://github.com/jbussdieker/bussdcc-hardware/commit/11813fac4d08ead117f383324f81b6208048f728))
+* **device:** enhance BME280 and BME688 drivers with recovery mechanism ([24022a3](https://github.com/jbussdieker/bussdcc-hardware/commit/24022a3ddd7b16db33ef5d6114aae59700d27cee))
+
 ## [0.34.0](https://github.com/jbussdieker/bussdcc-hardware/compare/v0.33.0...v0.34.0) (2026-12-14)
 
 
